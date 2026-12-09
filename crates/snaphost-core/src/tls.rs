@@ -58,7 +58,7 @@ pub fn start(preferred_port: u16, ca: Arc<LocalCa>, routes: Routes) -> Result<Tl
     let v4 = bind("127.0.0.1", preferred_port)
         .or_else(|_| bind("0.0.0.0", preferred_port))
         .or_else(|_| bind("127.0.0.1", 8443))
-        .map_err(|e| format!("HTTPS 포트 바인딩 실패: {e}"))?;
+        .map_err(|e| crate::tr!("HTTPS 포트 바인딩 실패: {e}", "Failed to bind the HTTPS port: {e}"))?;
     let port = v4.local_addr().map(|a| a.port()).unwrap_or(preferred_port);
     let v6 = bind("::1", port).or_else(|_| bind("::", port)).ok();
 

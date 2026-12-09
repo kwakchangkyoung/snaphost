@@ -2,7 +2,7 @@ const invoke = window.__TAURI__?.core?.invoke;
 const listen = window.__TAURI__?.event?.listen;
 
 let appState = {
-  app_version: "0.1.6",
+  app_version: "0.1.7",
   profiles: [],
   single_switch_mode: false,
   status: null,
@@ -13,6 +13,8 @@ let appState = {
   https_enabled: false,
   https_port: null,
   https_trusted: false,
+  language: "system",
+  locale: currentLocale,
 };
 let selectedProfileId = null;
 let editorProfileId = null;
@@ -25,6 +27,7 @@ const profileListEl = document.getElementById("profile-list");
 const ledgerSummaryEl = document.getElementById("ledger-summary");
 const chkSingleMode = document.getElementById("chk-single-mode");
 const chkHttps = document.getElementById("chk-https");
+const selLanguage = document.getElementById("sel-language");
 const inputProfileName = document.getElementById("input-profile-name");
 const badgeActiveState = document.getElementById("badge-active-state");
 const badgeDirtyState = document.getElementById("badge-dirty-state");
@@ -65,7 +68,7 @@ function showToast(message) {
   }, 2600);
 }
 
-function askConfirm(title, message, okLabel = "확인") {
+function askConfirm(title, message, okLabel = t("dialog.confirm")) {
   return new Promise((resolve) => {
     confirmTitle.textContent = title;
     confirmMessage.textContent = message;
@@ -101,6 +104,11 @@ async function loadSnapshot() {
 
 function applySnapshot(snapshot) {
   appState = snapshot;
+  if (snapshot.locale && snapshot.locale !== currentLocale) {
+    setLocale(snapshot.locale);
+    if (pendingUpdate) showUpdateBanner(pendingUpdate);
+  }
+  selLanguage.value = snapshot.language || "system";
   if (snapshot.app_version && appVersionEl) {
     appVersionEl.textContent = `v${snapshot.app_version}`;
   }
@@ -125,18 +133,22 @@ function renderLedgerSummary() {
     .split("\n")
     .filter((l) => l.trim() && !l.trim().startsWith("#")).length;
   const proxyCount = (appState.port_statuses || []).length;
-  ledgerSummaryEl.textContent = `활성 ${activeCount}개 · 규칙 ${domainLines}건 · 프록시 ${proxyCount}건`;
+  ledgerSummaryEl.textContent = t("ledger.summary", {
+    active: activeCount,
+    rules: domainLines,
+    proxies: proxyCount,
+  });
 }
 
 function renderPermissionStatus() {
   if (!appState.status) return;
   if (appState.status.hosts_writable) {
     permDot.className = "status-dot ok";
-    permText.textContent = "즉시 전환(0ms) 활성";
+    permText.textContent = t("perm.ok");
     btnGrantPerm.classList.add("hidden");
   } else {
     permDot.className = "status-dot";
-    permText.textContent = "hosts 쓰기 권한 필요";
+    permText.textContent = t("perm.needed");
     btnGrantPerm.classList.remove("hidden");
   }
 }
@@ -156,9 +168,9 @@ function renderSidebar() {
       if (e.target.tagName === "INPUT" || e.target.classList.contains("slider")) return;
       if (isDirty && profile.id !== selectedProfileId) {
         const ok = await askConfirm(
-          "저장하지 않은 변경 사항",
-          "현재 프로필의 변경 사항이 저장되지 않았습니다. 저장하지 않고 이동하시겠습니까?",
-          "저장하지 않고 이동"
+          t("confirm.unsaved.title"),
+          t("confirm.unsaved.msg"),
+          t("confirm.unsaved.ok")
         );
         if (!ok) return;
         setDirty(false);
@@ -188,7 +200,7 @@ function renderSidebar() {
 
     const label = document.createElement("label");
     label.className = "switch";
-    label.title = profile.enabled ? "프로필 끄기" : "프로필 켜기";
+    label.title = profile.enabled ? t("profile.off") : t("profile.on");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = profile.enabled;
@@ -199,9 +211,9 @@ function renderSidebar() {
           enabled: checkbox.checked,
         });
         applySnapshot(nextSnapshot);
-        showToast(`${profile.name} ${checkbox.checked ? "적용됨" : "해제됨"}`);
+        showToast(t(checkbox.checked ? "toast.applied" : "toast.unapplied", { name: profile.name }));
       } catch (err) {
-        showToast(`전환 실패: ${err}`);
+        showToast(t("toast.toggleFailed", { err }));
         checkbox.checked = !checkbox.checked;
       }
     };
@@ -253,10 +265,10 @@ function renderSelectedProfile() {
   }
 
   if (profile.enabled) {
-    badgeActiveState.textContent = "적용 중";
+    badgeActiveState.textContent = t("badge.active");
     badgeActiveState.className = "pill pill-live";
   } else {
-    badgeActiveState.textContent = "비활성";
+    badgeActiveState.textContent = t("badge.inactive");
     badgeActiveState.className = "pill pill-neutral";
   }
 
@@ -283,11 +295,11 @@ function renderPortMappings() {
     proxyBadge.className = "route-chip mono num";
     proxyBadge.title =
       appState.proxy_port === 80
-        ? "내장 리버스 프록시가 80번 포트에서 수신 중입니다"
-        : `80번 포트 권한 제한으로 내장 프록시가 :${appState.proxy_port} 포트에서 수신 중입니다 (http://도메인:${appState.proxy_port})`;
+        ? t("route.proxy.title80")
+        : t("route.proxy.titleAlt", { port: appState.proxy_port });
     const proxyLabel = document.createElement("span");
     proxyLabel.className = "muted";
-    proxyLabel.textContent = `프록시 :${appState.proxy_port}`;
+    proxyLabel.textContent = t("route.proxy", { port: appState.proxy_port });
     proxyBadge.appendChild(proxyLabel);
     portMappingSummary.appendChild(proxyBadge);
   }
@@ -297,10 +309,10 @@ function renderPortMappings() {
     httpsBadge.className = "route-chip mono num";
     const ok = appState.https_port && appState.https_trusted;
     httpsBadge.title = !appState.https_port
-      ? "HTTPS 리스너가 실행 중이 아닙니다"
+      ? t("route.https.off")
       : appState.https_trusted
-        ? `로컬 인증서로 https:// 를 :${appState.https_port} 포트에서 제공 중입니다`
-        : "로컬 인증서가 키체인에서 신뢰되지 않습니다. 토글을 껐다 켜서 다시 등록하세요";
+        ? t("route.https.ok", { port: appState.https_port })
+        : t("route.https.untrusted");
     const dot = document.createElement("span");
     dot.className = ok ? "status-dot live" : "status-dot";
     const label = document.createElement("span");
@@ -314,9 +326,10 @@ function renderPortMappings() {
   statuses.slice(0, 4).forEach((s) => {
     const chip = document.createElement("span");
     chip.className = "route-chip mono num";
-    chip.title = s.alive
-      ? `${s.mapping.domain} -> ${s.mapping.target_ip}:${s.mapping.target_port} (로컬 포트 응답 중)`
-      : `${s.mapping.domain} -> ${s.mapping.target_ip}:${s.mapping.target_port} (로컬 포트 닫혀 있음)`;
+    chip.title = t(s.alive ? "route.alive" : "route.dead", {
+      domain: s.mapping.domain,
+      target: `${s.mapping.target_ip}:${s.mapping.target_port}`,
+    });
 
     const dot = document.createElement("span");
     dot.className = s.alive ? "status-dot live" : "status-dot";
@@ -370,16 +383,19 @@ async function validateEditorContent() {
     const first = issues[0];
     validationSummary.className = "diag-status is-error";
     dotClass = "status-dot err";
-    message = `${first.line_number}행 오류: ${first.reason}`;
+    message = t("diag.lineError", { line: first.line_number, reason: first.reason });
   } else if (conflicts.length > 0) {
     const firstConflict = conflicts[0];
     validationSummary.className = "diag-status";
     dotClass = "status-dot";
-    message = `중복 도메인 감지: ${firstConflict.domain} (${firstConflict.profiles.join(", ")})`;
+    message = t("diag.conflict", {
+      domain: firstConflict.domain,
+      profiles: firstConflict.profiles.join(", "),
+    });
   } else {
     validationSummary.className = "diag-status";
     dotClass = "status-dot ok";
-    message = "문법 정상";
+    message = t("diag.ok");
   }
   validationSummary.title = message;
 
@@ -444,15 +460,15 @@ async function saveCurrentProfile() {
   try {
     const snapshot = await invoke("update_profile", {
       id: selectedProfileId,
-      name: inputProfileName.value.trim() || "이름 없는 프로필",
+      name: inputProfileName.value.trim() || t("profile.untitled"),
       content: textarea.value,
       applyImmediately: true,
     });
     setDirty(false);
     applySnapshot(snapshot);
-    showToast("저장 및 시스템 hosts 반영 완료");
+    showToast(t("toast.saved"));
   } catch (err) {
-    showToast(`저장 실패: ${err}`);
+    showToast(t("toast.saveFailed", { err }));
   }
 }
 
@@ -504,23 +520,23 @@ formNewProfile.onsubmit = async (e) => {
   });
   selectedProfileId = snapshot.profiles[snapshot.profiles.length - 1].id;
   applySnapshot(snapshot);
-  showToast(`'${name}' 프로필이 생성되었습니다`);
+  showToast(t("toast.created", { name }));
 };
 
 btnDeleteProfile.onclick = async () => {
   if (!selectedProfileId) return;
   const profile = appState.profiles.find((p) => p.id === selectedProfileId);
   const confirmed = await askConfirm(
-    "프로필 삭제",
-    `'${profile?.name || ""}' 프로필을 삭제하시겠습니까? 삭제 후에는 되돌릴 수 없습니다.`,
-    "삭제"
+    t("confirm.delete.title"),
+    t("confirm.delete.msg", { name: profile?.name || "" }),
+    t("confirm.delete.ok")
   );
   if (!confirmed) return;
 
   const snapshot = await invoke("delete_profile", { id: selectedProfileId });
   selectedProfileId = snapshot.profiles[0]?.id || null;
   applySnapshot(snapshot);
-  showToast("프로필이 삭제되었습니다");
+  showToast(t("toast.deleted"));
 };
 
 chkSingleMode.onchange = async () => {
@@ -528,19 +544,30 @@ chkSingleMode.onchange = async () => {
     singleMode: chkSingleMode.checked,
   });
   applySnapshot(snapshot);
-  showToast(chkSingleMode.checked ? "단일 전환 모드 켜짐" : "다중 병합 모드 켜짐");
+  showToast(t(chkSingleMode.checked ? "toast.singleOn" : "toast.singleOff"));
 };
 
 chkHttps.onchange = async () => {
   const enabled = chkHttps.checked;
-  if (enabled) showToast("로컬 인증서를 키체인에 등록합니다. macOS 암호 창을 확인하세요");
+  if (enabled) showToast(t("toast.httpsRegistering"));
   try {
     const snapshot = await invoke("set_https_enabled", { enabled });
     applySnapshot(snapshot);
-    showToast(enabled ? "로컬 HTTPS 켜짐" : "로컬 HTTPS 꺼짐 (인증서 제거됨)");
+    showToast(t(enabled ? "toast.httpsOn" : "toast.httpsOff"));
   } catch (err) {
     chkHttps.checked = !enabled;
-    showToast(`로컬 HTTPS 설정 실패: ${err}`);
+    showToast(t("toast.httpsFailed", { err }));
+  }
+};
+
+selLanguage.onchange = async () => {
+  const language = selLanguage.value;
+  try {
+    const snapshot = await invoke("set_language", { language });
+    applySnapshot(snapshot);
+  } catch (err) {
+    selLanguage.value = appState.language || "system";
+    showToast(t("toast.languageFailed", { err }));
   }
 };
 
@@ -548,9 +575,9 @@ btnGrantPerm.onclick = async () => {
   try {
     const snapshot = await invoke("grant_permission");
     applySnapshot(snapshot);
-    showToast("즉시 전환 권한이 활성화되었습니다");
+    showToast(t("toast.permGranted"));
   } catch (err) {
-    showToast(`권한 설정 취소됨`);
+    showToast(t("toast.permCancelled"));
   }
 };
 
@@ -565,30 +592,30 @@ document.getElementById("btn-copy-preview").onclick = async () => {
   const text = appState.preview?.hosts_content || "";
   if (navigator.clipboard) {
     await navigator.clipboard.writeText(text);
-    showToast("병합된 hosts 내용이 클립보드에 복사되었습니다");
+    showToast(t("toast.copied"));
   }
 };
 
 document.getElementById("btn-panic-restore").onclick = async () => {
   const confirmed = await askConfirm(
-    "원본 백업으로 복구",
-    "앱 최초 실행 시 백업해 둔 원본 /private/etc/hosts 파일로 즉시 복구하시겠습니까?",
-    "원본 복구"
+    t("confirm.restore.title"),
+    t("confirm.restore.msg"),
+    t("confirm.restore.ok")
   );
   if (!confirmed) return;
   try {
     const snapshot = await invoke("panic_restore");
     applySnapshot(snapshot);
-    showToast("원본 /etc/hosts 파일로 안전하게 복구되었습니다");
+    showToast(t("toast.restored"));
   } catch (err) {
-    showToast(`복구 실패: ${err}`);
+    showToast(t("toast.restoreFailed", { err }));
   }
 };
 
 // Updater
 function showUpdateBanner(info) {
   pendingUpdate = info;
-  updateText.textContent = `새 버전 v${info.latest_version} 출시`;
+  updateText.textContent = t("update.availableVersion", { version: info.latest_version });
   updateBanner.classList.remove("hidden");
 }
 
@@ -601,18 +628,18 @@ async function checkForUpdateManual(silentIfLatest = false) {
       showUpdateBanner(info);
       if (!silentIfLatest) {
         const ok = await askConfirm(
-          `새 버전 v${info.latest_version} 업데이트`,
-          `현재 버전(v${info.current_version})보다 새로운 버전이 출시되었습니다. 지금 자동으로 다운로드하여 설치하고 앱을 재시작하시겠습니까?`,
-          "지금 업데이트"
+          t("confirm.update.title", { version: info.latest_version }),
+          t("confirm.update.msg", { current: info.current_version }),
+          t("confirm.update.ok")
         );
         if (ok) await triggerInstallUpdate();
       }
     } else if (!silentIfLatest) {
-      showToast(`현재 최신 버전(v${info.current_version})을 사용 중입니다`);
+      showToast(t("toast.latest", { version: info.current_version }));
     }
   } catch (err) {
     if (!silentIfLatest) {
-      showToast(`업데이트 확인 실패: ${err}`);
+      showToast(t("toast.updateCheckFailed", { err }));
     }
   } finally {
     btnCheckUpdate.disabled = false;
@@ -622,16 +649,16 @@ async function checkForUpdateManual(silentIfLatest = false) {
 async function triggerInstallUpdate() {
   if (!pendingUpdate || !pendingUpdate.download_url || !pendingUpdate.asset_name) return;
   try {
-    btnInstallUpdate.textContent = "설치 중...";
+    btnInstallUpdate.textContent = t("update.installing");
     btnInstallUpdate.disabled = true;
-    showToast("업데이트 패키지 다운로드 및 설치 중...");
+    showToast(t("toast.updating"));
     await invoke("install_update", {
       downloadUrl: pendingUpdate.download_url,
       assetName: pendingUpdate.asset_name,
     });
   } catch (err) {
-    showToast(`자동 업데이트 실패: ${err}`);
-    btnInstallUpdate.textContent = "업데이트";
+    showToast(t("toast.updateFailed", { err }));
+    btnInstallUpdate.textContent = t("update.install");
     btnInstallUpdate.disabled = false;
   }
 }
@@ -647,4 +674,5 @@ if (listen) {
   listen("trigger-update-check", () => checkForUpdateManual(false));
 }
 
+setLocale(currentLocale);
 window.addEventListener("DOMContentLoaded", loadSnapshot);

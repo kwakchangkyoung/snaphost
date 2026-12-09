@@ -13,16 +13,32 @@ pub const SUDOERS_SNAPHOST_PATH: &str = "/private/etc/sudoers.d/snaphost";
 
 #[derive(Debug, Error)]
 pub enum SnapHostError {
-    #[error("입출력 오류: {0}")]
     Io(#[from] std::io::Error),
-    #[error("직렬화 오류: {0}")]
     Serde(#[from] serde_json::Error),
-    #[error("프로필을 찾을 수 없습니다: {0}")]
     ProfileNotFound(String),
-    #[error("기본 시스템 프로필은 삭제할 수 없습니다.")]
     CannotDeleteSystemBase,
-    #[error("권한 획득 또는 시스템 명령 실행 실패: {0}")]
     PrivilegeError(String),
+}
+
+impl std::fmt::Display for SnapHostError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = match self {
+            Self::Io(e) => crate::tr!("입출력 오류: {e}", "I/O error: {e}"),
+            Self::Serde(e) => crate::tr!("직렬화 오류: {e}", "Serialization error: {e}"),
+            Self::ProfileNotFound(id) => {
+                crate::tr!("프로필을 찾을 수 없습니다: {id}", "Profile not found: {id}")
+            }
+            Self::CannotDeleteSystemBase => crate::tr!(
+                "기본 시스템 프로필은 삭제할 수 없습니다.",
+                "The base system profile cannot be deleted."
+            ),
+            Self::PrivilegeError(m) => crate::tr!(
+                "권한 획득 또는 시스템 명령 실행 실패: {m}",
+                "Failed to acquire privileges or run a system command: {m}"
+            ),
+        };
+        f.write_str(&msg)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,6 +58,13 @@ struct StoredState {
     /// Serve mapped domains over HTTPS (port 443) with certificates from the local CA.
     #[serde(default)]
     pub https_enabled: bool,
+    /// UI language preference: "system", "ko" or "en".
+    #[serde(default = "default_language")]
+    pub language: String,
+}
+
+fn default_language() -> String {
+    crate::i18n::LANGUAGE_SYSTEM.to_string()
 }
 
 pub struct SnapHostManager {
@@ -81,7 +104,7 @@ impl SnapHostManager {
             // Import existing /etc/hosts as a profile so user loses nothing
             if let Ok(existing) = fs::read_to_string(&hosts_path) {
                 initial_profiles.push(Profile::new(
-                    "기존 호스트 백업 (Imported)",
+                    crate::tr!("기존 호스트 백업 (Imported)", "Previous hosts (Imported)"),
                     existing,
                     false,
                     false,
@@ -90,8 +113,11 @@ impl SnapHostManager {
 
             // Add a helpful sample profile
             initial_profiles.push(Profile::new(
-                "로컬 개발 환경 (Sample)",
-                "# SnapHost 샘플 프로필\n# 일반 호스트 매핑\n127.0.0.1       local.myapp.dev\n\n# SnapHost 확장 포트 매핑 (리버스 프록시 연동용)\n127.0.0.1:3000  web.myapp.dev\n127.0.0.1:8080  api.myapp.dev\n",
+                crate::tr!("로컬 개발 환경 (Sample)", "Local development (Sample)"),
+                crate::tr!(
+                    "# SnapHost 샘플 프로필\n# 일반 호스트 매핑\n127.0.0.1       local.myapp.dev\n\n# SnapHost 확장 포트 매핑 (리버스 프록시 연동용)\n127.0.0.1:3000  web.myapp.dev\n127.0.0.1:8080  api.myapp.dev\n",
+                    "# SnapHost sample profile\n# Plain host mapping\n127.0.0.1       local.myapp.dev\n\n# SnapHost port mapping (served by the built-in reverse proxy)\n127.0.0.1:3000  web.myapp.dev\n127.0.0.1:8080  api.myapp.dev\n"
+                ),
                 false,
                 false,
             ));
@@ -100,6 +126,7 @@ impl SnapHostManager {
                 profiles: initial_profiles,
                 single_switch_mode: false,
                 https_enabled: false,
+                language: default_language(),
             };
             let serialized = serde_json::to_string_pretty(&initial_state)?;
             fs::write(&state_path, serialized)?;
@@ -143,6 +170,18 @@ impl SnapHostManager {
 
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    pub fn language(&self) -> &str {
+        &self.state.language
+    }
+
+    pub fn set_language(&mut self, language: &str) -> Result<(), SnapHostError> {
+        self.state.language = match language {
+            "ko" | "en" => language.to_string(),
+            _ => default_language(),
+        };
+        self.save_state()
     }
 
     pub fn https_enabled(&self) -> bool {

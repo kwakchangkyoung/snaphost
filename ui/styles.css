@@ -205,6 +205,18 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+.mode-select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
 .mode-switch-label + .mode-switch-label {
   margin-top: 8px;
 }
@@ -648,7 +660,7 @@ input:checked + .slider::before {
   align-items: center;
   gap: 7px;
   color: var(--muted);
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;

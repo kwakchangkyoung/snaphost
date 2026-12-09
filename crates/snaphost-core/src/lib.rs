@@ -1,4 +1,5 @@
 pub mod cert;
+pub mod i18n;
 pub mod merger;
 pub mod parser;
 pub mod profile;

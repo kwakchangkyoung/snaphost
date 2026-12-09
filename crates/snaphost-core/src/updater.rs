@@ -46,10 +46,10 @@ pub fn check_for_updates() -> Result<UpdateInfo, String> {
             &api_url,
         ])
         .output()
-        .map_err(|e| format!("네트워크 요청 실행 실패: {e}"))?;
+        .map_err(|e| crate::tr!("네트워크 요청 실행 실패: {e}", "Network request failed: {e}"))?;
 
     if !output.status.success() {
-        return Err("GitHub Releases 정보를 가져올 수 없습니다.".to_string());
+        return Err(crate::tr!("GitHub Releases 정보를 가져올 수 없습니다.", "Could not fetch GitHub Releases information."));
     }
 
     let body_str = String::from_utf8_lossy(&output.stdout);
@@ -59,7 +59,7 @@ pub fn check_for_updates() -> Result<UpdateInfo, String> {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: CURRENT_VERSION.to_string(),
             update_available: false,
-            release_notes: "아직 게시된 GitHub 릴리즈가 없습니다.".to_string(),
+            release_notes: crate::tr!("아직 게시된 GitHub 릴리즈가 없습니다.", "No GitHub releases have been published yet."),
             release_url: format!("https://github.com/{GITHUB_REPO}/releases"),
             download_url: None,
             asset_name: None,
@@ -67,7 +67,7 @@ pub fn check_for_updates() -> Result<UpdateInfo, String> {
     }
 
     let release: GithubRelease = serde_json::from_str(&body_str)
-        .map_err(|e| format!("릴리즈 응답 파싱 실패: {e}"))?;
+        .map_err(|e| crate::tr!("릴리즈 응답 파싱 실패: {e}", "Failed to parse the release response: {e}"))?;
 
     let latest_clean = release.tag_name.trim_start_matches('v').to_string();
     let update_available = is_newer_version(CURRENT_VERSION, &latest_clean);
@@ -97,7 +97,7 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
         && !download_url.starts_with("https://objects.githubusercontent.com/")
         && !download_url.starts_with("https://api.github.com/")
     {
-        return Err("신뢰할 수 없는 업데이트 다운로드 URL입니다.".to_string());
+        return Err(crate::tr!("신뢰할 수 없는 업데이트 다운로드 URL입니다.", "Untrusted update download URL."));
     }
 
     let safe_asset_name = Path::new(asset_name)
@@ -108,7 +108,7 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
                 && s.chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
         })
-        .ok_or_else(|| format!("유효하지 않은 업데이트 파일 이름입니다: {asset_name}"))?;
+        .ok_or_else(|| crate::tr!("유효하지 않은 업데이트 파일 이름입니다: {asset_name}", "Invalid update file name: {asset_name}"))?;
 
     let tmp_dir = std::env::temp_dir().join("snaphost_updater");
     let _ = std::fs::remove_dir_all(&tmp_dir);
@@ -121,10 +121,10 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
     let status = Command::new("/usr/bin/curl")
         .args(["-fL", "--max-time", "120", "-o", &archive_str, download_url])
         .status()
-        .map_err(|e| format!("업데이트 파일 다운로드 실패: {e}"))?;
+        .map_err(|e| crate::tr!("업데이트 파일 다운로드 실패: {e}", "Failed to download the update file: {e}"))?;
 
     if !status.success() {
-        return Err("업데이트 파일 다운로드 중 오류가 발생했습니다.".to_string());
+        return Err(crate::tr!("업데이트 파일 다운로드 중 오류가 발생했습니다.", "An error occurred while downloading the update file."));
     }
 
     // 2. Install depending on asset type (.app.tar.gz vs .dmg)
@@ -132,10 +132,10 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
         let extract_status = Command::new("/usr/bin/tar")
             .args(["-xzf", &archive_str, "-C", &tmp_dir.display().to_string()])
             .status()
-            .map_err(|e| format!("압축 해제 실패: {e}"))?;
+            .map_err(|e| crate::tr!("압축 해제 실패: {e}", "Failed to extract: {e}"))?;
 
         if !extract_status.success() {
-            return Err("업데이트 패키지 압축 해제에 실패했습니다.".to_string());
+            return Err(crate::tr!("업데이트 패키지 압축 해제에 실패했습니다.", "Failed to extract the update package."));
         }
 
         let extracted_app = tmp_dir.join("SnapHost.app");
@@ -156,10 +156,10 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
                 "-quiet",
             ])
             .status()
-            .map_err(|e| format!("DMG 마운트 실패: {e}"))?;
+            .map_err(|e| crate::tr!("DMG 마운트 실패: {e}", "Failed to mount the DMG: {e}"))?;
 
         if !attach.success() {
-            return Err("DMG 파일을 마운트할 수 없습니다.".to_string());
+            return Err(crate::tr!("DMG 파일을 마운트할 수 없습니다.", "Could not mount the DMG file."));
         }
 
         let mounted_app = mount_point.join("SnapHost.app");
@@ -171,7 +171,7 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
 
         install_res?;
     } else {
-        return Err(format!("지원하지 않는 업데이트 파일 형식입니다: {safe_asset_name}"));
+        return Err(crate::tr!("지원하지 않는 업데이트 파일 형식입니다: {safe_asset_name}", "Unsupported update file type: {safe_asset_name}"));
     }
 
     // 3. Relaunch updated app from /Applications/SnapHost.app after 1 second
@@ -187,7 +187,7 @@ pub fn download_and_install_update(download_url: &str, asset_name: &str) -> Resu
 
 fn install_app_bundle(source_app: &Path) -> Result<(), String> {
     if !source_app.exists() {
-        return Err("압축 해제된 SnapHost.app 번들을 찾을 수 없습니다.".to_string());
+        return Err(crate::tr!("압축 해제된 SnapHost.app 번들을 찾을 수 없습니다.", "Could not find the extracted SnapHost.app bundle."));
     }
 
     let dest_app = "/Applications/SnapHost.app";
@@ -222,10 +222,10 @@ fn install_app_bundle(source_app: &Path) -> Result<(), String> {
     let output = Command::new("osascript")
         .args(["-e", &script])
         .output()
-        .map_err(|e| format!("설치 권한 요청 실패: {e}"))?;
+        .map_err(|e| crate::tr!("설치 권한 요청 실패: {e}", "Failed to request install privileges: {e}"))?;
 
     if !output.status.success() {
-        return Err("Applications 폴더에 새 버전을 복사하지 못했습니다.".to_string());
+        return Err(crate::tr!("Applications 폴더에 새 버전을 복사하지 못했습니다.", "Could not copy the new version to the Applications folder."));
     }
     Ok(())
 }

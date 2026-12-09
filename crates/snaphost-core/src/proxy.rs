@@ -70,7 +70,7 @@ impl LocalReverseProxy {
         let listener_v4 = TcpListener::bind(("127.0.0.1", preferred_port))
             .or_else(|_| TcpListener::bind(("0.0.0.0", preferred_port)))
             .or_else(|_| TcpListener::bind(("127.0.0.1", 8880)))
-            .map_err(|e| format!("프록시 포트 바인딩 실패: {e}"))?;
+            .map_err(|e| crate::tr!("프록시 포트 바인딩 실패: {e}", "Failed to bind the proxy port: {e}"))?;
 
         let bound_port = listener_v4
             .local_addr()

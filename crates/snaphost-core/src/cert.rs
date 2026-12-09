@@ -56,20 +56,20 @@ impl LocalCa {
         let key_path = dir.join(CA_KEY_FILE);
 
         let key = if Self::exists(data_dir) {
-            let pem = fs::read_to_string(&key_path).map_err(|e| format!("CA 키 읽기 실패: {e}"))?;
-            KeyPair::from_pem(&pem).map_err(|e| format!("CA 키 파싱 실패: {e}"))?
+            let pem = fs::read_to_string(&key_path).map_err(|e| crate::tr!("CA 키 읽기 실패: {e}", "Failed to read the CA key: {e}"))?;
+            KeyPair::from_pem(&pem).map_err(|e| crate::tr!("CA 키 파싱 실패: {e}", "Failed to parse the CA key: {e}"))?
         } else {
-            fs::create_dir_all(&dir).map_err(|e| format!("CA 디렉터리 생성 실패: {e}"))?;
-            let key = KeyPair::generate().map_err(|e| format!("CA 키 생성 실패: {e}"))?;
+            fs::create_dir_all(&dir).map_err(|e| crate::tr!("CA 디렉터리 생성 실패: {e}", "Failed to create the CA directory: {e}"))?;
+            let key = KeyPair::generate().map_err(|e| crate::tr!("CA 키 생성 실패: {e}", "Failed to generate the CA key: {e}"))?;
             let mut params = ca_params();
             let now = OffsetDateTime::now_utc();
             params.not_before = now - Duration::days(1);
             params.not_after = now + Duration::days(3650);
             let cert = params
                 .self_signed(&key)
-                .map_err(|e| format!("CA 인증서 생성 실패: {e}"))?;
+                .map_err(|e| crate::tr!("CA 인증서 생성 실패: {e}", "Failed to create the CA certificate: {e}"))?;
             write_private(&key_path, key.serialize_pem().as_bytes())?;
-            fs::write(&cert_path, cert.pem()).map_err(|e| format!("CA 인증서 저장 실패: {e}"))?;
+            fs::write(&cert_path, cert.pem()).map_err(|e| crate::tr!("CA 인증서 저장 실패: {e}", "Failed to save the CA certificate: {e}"))?;
             key
         };
 
@@ -132,8 +132,8 @@ fn write_private(path: &Path, contents: &[u8]) -> Result<(), String> {
         .truncate(true)
         .mode(0o600)
         .open(path)
-        .map_err(|e| format!("CA 키 저장 실패: {e}"))?;
-    f.write_all(contents).map_err(|e| format!("CA 키 저장 실패: {e}"))
+        .map_err(|e| crate::tr!("CA 키 저장 실패: {e}", "Failed to save the CA key: {e}"))?;
+    f.write_all(contents).map_err(|e| crate::tr!("CA 키 저장 실패: {e}", "Failed to save the CA key: {e}"))
 }
 
 fn login_keychain() -> PathBuf {
@@ -159,13 +159,15 @@ pub fn install_ca_trust(cert_path: &Path) -> Result<(), String> {
         .arg(login_keychain())
         .arg(cert_path)
         .output()
-        .map_err(|e| format!("security 실행 실패: {e}"))?;
+        .map_err(|e| crate::tr!("security 실행 실패: {e}", "Failed to run security: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "인증서 신뢰 등록 실패: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let detail = stderr.trim();
+        Err(crate::tr!(
+            "인증서 신뢰 등록 실패: {detail}",
+            "Failed to trust the certificate: {detail}"
         ))
     }
 }
@@ -193,7 +195,7 @@ pub fn remove_ca(data_dir: &Path) -> Result<(), String> {
         }
     }
     if dir.exists() {
-        fs::remove_dir_all(&dir).map_err(|e| format!("CA 파일 삭제 실패: {e}"))?;
+        fs::remove_dir_all(&dir).map_err(|e| crate::tr!("CA 파일 삭제 실패: {e}", "Failed to delete the CA files: {e}"))?;
     }
     Ok(())
 }

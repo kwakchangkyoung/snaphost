@@ -2,7 +2,8 @@ use serde::Serialize;
 use snaphost_core::{
     CURRENT_VERSION, LocalCa, LocalReverseProxy, MergeResult, PortMapping, Profile, SnapHostManager,
     SystemStatus, UpdateInfo, ValidationIssue, check_for_updates, check_port_alive,
-    download_and_install_update, install_ca_trust, is_ca_trusted, remove_ca, validate_hosts,
+    download_and_install_update, i18n, install_ca_trust, is_ca_trusted, remove_ca, tr,
+    validate_hosts,
 };
 use std::sync::{Arc, Mutex};
 use tauri::{
@@ -35,6 +36,10 @@ pub struct AppSnapshot {
     pub https_enabled: bool,
     pub https_port: Option<u16>,
     pub https_trusted: bool,
+    /// Stored preference: "system", "ko" or "en".
+    pub language: String,
+    /// Effective UI locale: "ko" or "en".
+    pub locale: i18n::Locale,
 }
 
 fn sync_proxy_with_mappings(proxy: &LocalReverseProxy, mappings: &[PortMapping]) {
@@ -45,7 +50,7 @@ fn sync_proxy_with_mappings(proxy: &LocalReverseProxy, mappings: &[PortMapping])
 }
 
 fn build_snapshot_with_lock(state: &AppState) -> Result<AppSnapshot, String> {
-    let (profiles, single_switch_mode, status, preview, https_enabled, data_dir) = {
+    let (profiles, single_switch_mode, status, preview, https_enabled, data_dir, language) = {
         let mgr = state.manager.lock().map_err(|e| e.to_string())?;
         (
             mgr.profiles().to_vec(),
@@ -54,6 +59,7 @@ fn build_snapshot_with_lock(state: &AppState) -> Result<AppSnapshot, String> {
             mgr.preview_merge(),
             mgr.https_enabled(),
             mgr.data_dir().to_path_buf(),
+            mgr.language().to_string(),
         )
     };
     let https_trusted = https_enabled && {
@@ -94,6 +100,8 @@ fn build_snapshot_with_lock(state: &AppState) -> Result<AppSnapshot, String> {
         https_enabled,
         https_port: state.proxy.tls_port(),
         https_trusted,
+        language,
+        locale: i18n::locale(),
     })
 }
 
@@ -230,6 +238,22 @@ fn set_https_enabled(state: State<'_, AppState>, enabled: bool) -> Result<AppSna
 }
 
 #[tauri::command]
+fn set_language(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    language: String,
+) -> Result<AppSnapshot, String> {
+    {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.set_language(&language).map_err(|e| e.to_string())?;
+        i18n::set_locale(i18n::resolve(mgr.language()));
+    }
+    let snapshot = build_snapshot_with_lock(&state)?;
+    let _ = refresh_tray_menu(&app);
+    Ok(snapshot)
+}
+
+#[tauri::command]
 fn panic_restore(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -272,7 +296,7 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let header = MenuItem::with_id(
         app,
         "header",
-        "SnapHost 프로필 전환",
+        tr!("SnapHost 프로필 전환", "SnapHost profiles"),
         false,
         None::<&str>,
     )?;
@@ -281,7 +305,8 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
     for profile in mgr.profiles() {
         let label = if profile.is_system_base {
-            format!("{} (기본)", profile.name)
+            let name = &profile.name;
+            tr!("{name} (기본)", "{name}")
         } else {
             profile.name.clone()
         };
@@ -300,25 +325,34 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open_editor = MenuItem::with_id(
         app,
         "open_editor",
-        "SnapHost 에디터 열기...",
+        tr!("SnapHost 에디터 열기...", "Open SnapHost Editor..."),
         true,
         Some("CmdOrCtrl+O"),
     )?;
     let flush_dns = MenuItem::with_id(
         app,
         "flush_dns",
-        "DNS 캐시 즉시 초기화",
+        tr!("DNS 캐시 즉시 초기화", "Flush DNS Cache"),
         true,
         None::<&str>,
     )?;
     let check_upd = MenuItem::with_id(
         app,
         "check_update_menu",
-        format!("업데이트 확인 (현재 v{CURRENT_VERSION})..."),
+        tr!(
+            "업데이트 확인 (현재 v{CURRENT_VERSION})...",
+            "Check for Updates (current v{CURRENT_VERSION})..."
+        ),
         true,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "SnapHost 종료", true, Some("CmdOrCtrl+Q"))?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        tr!("SnapHost 종료", "Quit SnapHost"),
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
 
     menu.append(&open_editor)?;
     menu.append(&flush_dns)?;
@@ -339,7 +373,10 @@ fn refresh_tray_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Sample profiles created on first launch follow the system language.
+    i18n::set_locale(i18n::system_locale());
     let manager = SnapHostManager::init_default().expect("Failed to initialize SnapHostManager");
+    i18n::set_locale(i18n::resolve(manager.language()));
     let proxy = LocalReverseProxy::new();
     let initial_preview = manager.preview_merge();
     sync_proxy_with_mappings(&proxy, &initial_preview.port_mappings);
@@ -438,6 +475,7 @@ pub fn run() {
             grant_permission,
             panic_restore,
             set_https_enabled,
+            set_language,
             validate_hosts_text,
             check_update,
             install_update,

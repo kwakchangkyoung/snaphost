@@ -84,7 +84,7 @@ pub fn parse_line(line_number: usize, raw_line: &str) -> HostsLine {
         return HostsLine::Invalid {
             line_number,
             raw: raw_line.to_string(),
-            reason: "IP 주소 뒤에 최소 1개 이상의 도메인이 필요합니다.".to_string(),
+            reason: crate::tr!("IP 주소 뒤에 최소 1개 이상의 도메인이 필요합니다.", "At least one domain is required after the IP address."),
         };
     }
 
@@ -93,7 +93,7 @@ pub fn parse_line(line_number: usize, raw_line: &str) -> HostsLine {
             return HostsLine::Invalid {
                 line_number,
                 raw: raw_line.to_string(),
-                reason: format!("유효하지 않은 도메인 형식입니다: '{domain}'"),
+                reason: crate::tr!("유효하지 않은 도메인 형식입니다: '{domain}'", "Invalid domain format: '{domain}'"),
             };
         }
     }
@@ -157,7 +157,7 @@ fn parse_ip_and_optional_port(
     let (clean_token, zone_id) = split_ipv6_zone(token);
     if let Ok(ip) = clean_token.parse::<IpAddr>() {
         if ip.is_ipv4() && zone_id.is_some() {
-            return Err(format!("IPv4 주소에는 영역 인덱스(%)를 사용할 수 없습니다: '{token}'"));
+            return Err(crate::tr!("IPv4 주소에는 영역 인덱스(%)를 사용할 수 없습니다: '{token}'", "IPv4 addresses cannot have a zone index (%): '{token}'"));
         }
         return Ok((ip, zone_id, None));
     }
@@ -168,7 +168,7 @@ fn parse_ip_and_optional_port(
             let (clean_ip, zone_id) = split_ipv6_zone(ip_part);
             let ip = clean_ip
                 .parse::<IpAddr>()
-                .map_err(|_| format!("유효하지 않은 IPv6 주소입니다: '{ip_part}'"))?;
+                .map_err(|_| crate::tr!("유효하지 않은 IPv6 주소입니다: '{ip_part}'", "Invalid IPv6 address: '{ip_part}'"))?;
             let port = parse_port(port_part)?;
             return Ok((ip, zone_id, Some(port)));
         }
@@ -179,21 +179,21 @@ fn parse_ip_and_optional_port(
         if !ip_part.contains(':') {
             let ip = ip_part
                 .parse::<IpAddr>()
-                .map_err(|_| format!("유효하지 않은 IP 주소입니다: '{ip_part}'"))?;
+                .map_err(|_| crate::tr!("유효하지 않은 IP 주소입니다: '{ip_part}'", "Invalid IP address: '{ip_part}'"))?;
             let port = parse_port(port_part)?;
             return Ok((ip, None, Some(port)));
         }
     }
 
-    Err(format!("유효하지 않은 IP 또는 IP:PORT 형식입니다: '{token}'"))
+    Err(crate::tr!("유효하지 않은 IP 또는 IP:PORT 형식입니다: '{token}'", "Invalid IP or IP:PORT format: '{token}'"))
 }
 
 fn parse_port(port_str: &str) -> Result<u16, String> {
     let port: u16 = port_str
         .parse()
-        .map_err(|_| format!("유효하지 않은 포트 번호입니다: '{port_str}'"))?;
+        .map_err(|_| crate::tr!("유효하지 않은 포트 번호입니다: '{port_str}'", "Invalid port number: '{port_str}'"))?;
     if port == 0 {
-        return Err("포트 번호는 1 ~ 65535 사이여야 합니다.".to_string());
+        return Err(crate::tr!("포트 번호는 1 ~ 65535 사이여야 합니다.", "Port number must be between 1 and 65535."));
     }
     Ok(port)
 }
